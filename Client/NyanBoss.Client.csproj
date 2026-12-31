@@ -6,12 +6,12 @@
     <AssemblyName>NyanBoss.Client</AssemblyName>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <Version>0.8.5</Version>
+    <Version>1.0.0</Version>
     <OutputPath>bin\$(Configuration)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- Game install the plugin compiles against. Override with -p:SptClientPath=... -->
-    <SptClientPath Condition="'$(SptClientPath)' == ''">C:\SPT\SPT 4.1.6</SptClientPath>
+    <SptClientPath Condition="'$(SptClientPath)' == ''">C:\SPT\SPT 4.1.7</SptClientPath>
     <ManagedPath>$(SptClientPath)\EscapeFromTarkov_Data\Managed</ManagedPath>
   </PropertyGroup>
 

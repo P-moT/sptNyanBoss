@@ -14,8 +14,9 @@ namespace NyanBoss.Client;
 internal class NyanPoptart : MonoBehaviour
 {
     // Sizes in metres, before the F12 scale. x is across the shoulders, y up the spine, z out of the chest.
-    // Height and crust depth come from F12 so they can be tuned in raid.
     private const float Width = 0.5f;
+    private const float Height = 0.6f;
+    private const float Depth = 0.3f; // Crust only: frosting and sprinkles add about 6.4cm
     private const float Pixel = 0.035f; // One "pixel" of the pixel-art look: the corner steps, border and sprinkle size
     private const float FrostingThickness = 0.02f;
     private const float SprinkleThickness = 0.012f;
@@ -39,19 +40,14 @@ internal class NyanPoptart : MonoBehaviour
 
     // Two looks, shared by every pastry. Lit: one material per colour on the game's own gear shader, so it takes the
     // scene's light like his clothes do. Unlit: a copy of the trail's material, flat colour baked into the vertices,
-    // kept as the fallback and for comparison.
+    // the fallback if that shader is missing.
     private static readonly string[] LitShaders = { "p0/Reflective/Bumped Specular SMap_Decal", "p0/Reflective/Bumped Specular SMap" };
     private static readonly Color32[] PartColours = { Crust, Frosting, Sprinkle };
     private static Material[] _litMaterials;
     private static Material[] _unlitMaterials;
-    private static float _appliedBrightness = -1f;
-
-    private bool? _lit; // null until the first look is applied
 
     private Player _owner;
     private MeshFilter _filter;
-    private float _builtHeight;
-    private float _builtDepth;
     private float _nextGearCheck;
     private bool _gearHidden;
 
@@ -66,7 +62,7 @@ internal class NyanPoptart : MonoBehaviour
         NyanPoptart poptart = host.AddComponent<NyanPoptart>();
         poptart._owner = player;
         poptart._filter = host.AddComponent<MeshFilter>();
-        poptart.RebuildIfChanged();
+        poptart._filter.sharedMesh = BuildMesh();
         host.AddComponent<MeshRenderer>();
         poptart.ApplyLook();
     }
@@ -82,7 +78,7 @@ internal class NyanPoptart : MonoBehaviour
         {
             return false;
         }
-        var unlit = new Material(trail) { hideFlags = HideFlags.HideAndDontSave };
+        var unlit = new Material(trail) { hideFlags = HideFlags.HideAndDontSave, color = Color.white };
         _unlitMaterials = new[] { unlit, unlit, unlit };
 
         // The game's shaders come from its own shader bundle, which is loaded by the time anyone wears gear in a raid
@@ -115,36 +111,15 @@ internal class NyanPoptart : MonoBehaviour
         return true;
     }
 
-    // Switches between the lit and unlit looks, and applies the brightness to whichever is in use
     private void ApplyLook()
     {
-        bool lit = Plugin.PoptartLit.Value && _litMaterials != null;
-        float brightness = Plugin.PoptartBrightness.Value;
+        bool lit = _litMaterials != null;
         var meshRenderer = GetComponent<MeshRenderer>();
-        if (lit != _lit)
-        {
-            _lit = lit;
-            meshRenderer.sharedMaterials = lit ? _litMaterials : _unlitMaterials;
-            var shadows = lit ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
-            meshRenderer.shadowCastingMode = shadows;
-            meshRenderer.receiveShadows = lit;
-            meshRenderer.lightProbeUsage = lit ? UnityEngine.Rendering.LightProbeUsage.BlendProbes : UnityEngine.Rendering.LightProbeUsage.Off;
-            meshRenderer.reflectionProbeUsage = lit ? UnityEngine.Rendering.ReflectionProbeUsage.BlendProbes : UnityEngine.Rendering.ReflectionProbeUsage.Off;
-        }
-        if (Mathf.Approximately(brightness, _appliedBrightness))
-        {
-            return;
-        }
-        _appliedBrightness = brightness;
-        _unlitMaterials[0].color = new Color(brightness, brightness, brightness, 1f);
-        if (_litMaterials != null)
-        {
-            for (int i = 0; i < _litMaterials.Length; i++)
-            {
-                Color colour = PartColours[i];
-                _litMaterials[i].color = new Color(colour.r * brightness, colour.g * brightness, colour.b * brightness, 1f);
-            }
-        }
+        meshRenderer.sharedMaterials = lit ? _litMaterials : _unlitMaterials;
+        meshRenderer.shadowCastingMode = lit ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+        meshRenderer.receiveShadows = lit;
+        meshRenderer.lightProbeUsage = lit ? UnityEngine.Rendering.LightProbeUsage.BlendProbes : UnityEngine.Rendering.LightProbeUsage.Off;
+        meshRenderer.reflectionProbeUsage = lit ? UnityEngine.Rendering.ReflectionProbeUsage.BlendProbes : UnityEngine.Rendering.ReflectionProbeUsage.Off;
     }
 
     private void LateUpdate()
@@ -159,13 +134,11 @@ internal class NyanPoptart : MonoBehaviour
 
         bool enabled = Plugin.PoptartEnabled.Value;
         GetComponent<MeshRenderer>().enabled = enabled;
-        UpdateGear(enabled && Plugin.PoptartHidesArmour.Value);
+        UpdateGear(enabled);
         if (!enabled)
         {
             return;
         }
-        RebuildIfChanged();
-        ApplyLook();
 
         // Runs after animation, so it sits on this frame's pose rather than lagging a frame behind
         PlayerBones bones = _owner.PlayerBones;
@@ -179,30 +152,9 @@ internal class NyanPoptart : MonoBehaviour
             return;
         }
 
-        Vector3 centre = Vector3.Lerp(pelvis, neck, 0.55f)
-            + forward.normalized * Plugin.PoptartForwardOffset.Value
-            + up.normalized * Plugin.PoptartUpOffset.Value;
+        Vector3 centre = Vector3.Lerp(pelvis, neck, 0.55f);
         transform.SetPositionAndRotation(centre, Quaternion.LookRotation(forward, up));
         transform.localScale = Vector3.one * Plugin.PoptartScale.Value;
-    }
-
-    // Rebuilt rather than stretched, so the frosting and sprinkles keep their thickness and only the crust changes
-    private void RebuildIfChanged()
-    {
-        float height = Plugin.PoptartHeight.Value;
-        float depth = Plugin.PoptartDepth.Value;
-        if (_filter.sharedMesh != null && Mathf.Approximately(height, _builtHeight) && Mathf.Approximately(depth, _builtDepth))
-        {
-            return;
-        }
-        Mesh old = _filter.sharedMesh;
-        _filter.sharedMesh = BuildMesh(height, depth);
-        _builtHeight = height;
-        _builtDepth = depth;
-        if (old != null)
-        {
-            Destroy(old);
-        }
     }
 
     // Gear views load in the background and can be rebuilt, so the hiding is reapplied rather than done once
@@ -249,10 +201,10 @@ internal class NyanPoptart : MonoBehaviour
         internal readonly List<int>[] Triangles = { new List<int>(), new List<int>(), new List<int>() };
     }
 
-    private static Mesh BuildMesh(float height, float depth)
+    private static Mesh BuildMesh()
     {
         var data = new MeshData();
-        float halfW = Width / 2, halfH = height / 2, halfD = depth / 2;
+        float halfW = Width / 2, halfH = Height / 2, halfD = Depth / 2;
 
         // Crust: two overlapping boxes make the stepped pixel corners
         AddBox(data, Part.Crust, (new Vector3(-halfW, -halfH + Pixel, -halfD), new Vector3(halfW, halfH - Pixel, halfD)));

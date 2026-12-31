@@ -4,7 +4,9 @@
 @using System.Globalization
 @using System.Reflection
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Routing
 @using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
 @using MudBlazor
 @using SPTarkov.Server.Core.Helpers.Server
 @using SPTarkov.Server.Core.Models.Spt.Tables
@@ -14,8 +16,11 @@
 @inject NyanPoiStore Store
 @inject LocationTable Locations
 @inject ModHelper ModHelper
+@inject IJSRuntime Js
 
 <PageTitle>NyanBoss POIs</PageTitle>
+
+<NavigationLock ConfirmExternalNavigation="_dirty" OnBeforeInternalNavigation="ConfirmLeave" />
 
 <style>
     .nyan-page { padding: 72px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
@@ -38,9 +43,11 @@
     .nyan-legend svg { vertical-align: middle; margin-right: 4px; }
     .nyan-list-item { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 8px; border: 1px solid var(--mud-palette-lines-default); border-radius: 4px; background: none; color: var(--mud-palette-text-primary); cursor: pointer; font: inherit; text-align: left; }
     .nyan-list-item-selected { border-color: #eb6834; box-shadow: inset 0 0 0 1px #eb6834; }
+    .nyan-page-pending { padding-bottom: 96px; }
+    .nyan-pending { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 1200; max-width: calc(100vw - 32px); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 16px; border: 2px solid #eb6834; border-radius: 4px; background: var(--mud-palette-surface); color: var(--mud-palette-text-primary); box-shadow: 0 4px 16px rgba(0, 0, 0, .5); }
 </style>
 
-<div class="nyan-page">
+<div class="nyan-page @(_dirty ? "nyan-page-pending" : "")">
     <div>
         <MudText Typo="Typo.h5">NyanBoss POIs</MudText>
         <MudText Typo="Typo.body2">Set how likely Nyanislav Nyanovich is to spawn on each map, then place the circles he spawns in and patrols. Each POI's weight sets how often he picks it, both when he spawns and, with Travel between POIs ticked, each time he moves on. Drag a circle to move it, or drag the handle on its right edge to resize it. Saved changes apply from the next raid, without restarting the game.</MudText>
@@ -79,12 +86,8 @@
         </MudSelect>
         <MudSwitch T="bool" @bind-Value="_showSpawnPoints" Label="Show spawn points" Color="Color.Primary" />
         <MudButton Variant="Variant.Outlined" OnClick="AddPoi">Add POI</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="@(!_dirty || !IsValid || Store.LoadError != null)">Save</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="@(!CanSave)">Save</MudButton>
         <MudButton Variant="Variant.Text" OnClick="Revert" Disabled="@(!_dirty)">Discard changes</MudButton>
-        @if (_dirty)
-        {
-            <MudText Typo="Typo.body2">Unsaved changes</MudText>
-        }
     </div>
 
     <div class="nyan-layout">
@@ -181,6 +184,16 @@
             </MudText>
         </div>
     </div>
+
+    @* Fixed to the window, so it shows wherever the page is scrolled and doesn't move the map in the middle of a drag *@
+    @if (_dirty)
+    {
+        <div class="nyan-pending" role="status">
+            <strong>Unsaved changes. They won't apply until you save.</strong>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="@(!CanSave)">Save</MudButton>
+            <MudButton Variant="Variant.Text" OnClick="Revert">Discard changes</MudButton>
+        </div>
+    }
 </div>
 
 @code {
@@ -273,6 +286,8 @@
             !string.IsNullOrWhiteSpace(poi.Name) && poi.Radius >= NyanPoiStore.MinRadius && poi.Radius <= NyanPoiStore.MaxRadius
             && poi.Weight >= 0 && poi.Weight <= NyanPoiStore.MaxWeight);
 
+    private bool CanSave => _dirty && IsValid && Store.LoadError == null;
+
     protected override void OnInitialized()
     {
         _maps = Store.GetAll();
@@ -334,13 +349,13 @@
     private void SetChance(double chance)
     {
         CurrentMap.Chance = Math.Clamp(Math.Round(chance), 0, 100);
-        _dirty = true;
+        MarkDirty();
     }
 
     private void SetTravel(bool travel)
     {
         CurrentMap.Travel = travel;
-        _dirty = true;
+        MarkDirty();
     }
 
     // How often he picks this POI on its map, as the client works it out: by weight, or evenly if every weight is 0
@@ -383,7 +398,7 @@
         {
             _dragPoi.Radius = Math.Round(Math.Clamp(_dragStartRadius + dx, NyanPoiStore.MinRadius, NyanPoiStore.MaxRadius));
         }
-        _dirty = true;
+        MarkDirty();
     }
 
     private void EndDrag()
@@ -418,7 +433,7 @@
         };
         CurrentPois.Add(poi);
         _selected = poi;
-        _dirty = true;
+        MarkDirty();
     }
 
     private void DeleteSelected()
@@ -427,7 +442,7 @@
         {
             CurrentPois.Remove(_selected);
             _selected = null;
-            _dirty = true;
+            MarkDirty();
         }
     }
 
@@ -463,9 +478,20 @@
         LoadMap();
     }
 
+    // Also clears the last save's message, which would otherwise look like it covered the new change
     private void MarkDirty()
     {
         _dirty = true;
+        _status = null;
+    }
+
+    // Links within the SIC. Closing or reloading the tab gets the browser's own prompt from ConfirmExternalNavigation.
+    private async Task ConfirmLeave(LocationChangingContext context)
+    {
+        if (_dirty && !await Js.InvokeAsync<bool>("confirm", "You have unsaved NyanBoss changes. Leave without saving?"))
+        {
+            context.PreventNavigation();
+        }
     }
 
     // Follows tarkov.dev's projection, so POIs line up with the map image

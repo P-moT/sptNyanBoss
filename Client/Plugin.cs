@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace NyanBoss.Client;
 
-[BepInPlugin("com.pmot.nyanboss.client", "NyanBoss", "0.8.5")]
+[BepInPlugin("com.pmot.nyanboss.client", "NyanBoss", "1.0.0")]
 [BepInDependency("com.SPT.core", "4.1.0")]
 [BepInDependency("xyz.drakia.bigbrain")]
 public class Plugin : BaseUnityPlugin
@@ -34,13 +34,6 @@ public class Plugin : BaseUnityPlugin
     internal static ConfigEntry<float> TrailLifetime;
     internal static ConfigEntry<bool> PoptartEnabled;
     internal static ConfigEntry<float> PoptartScale;
-    internal static ConfigEntry<bool> PoptartHidesArmour;
-    internal static ConfigEntry<float> PoptartDepth;
-    internal static ConfigEntry<float> PoptartHeight;
-    internal static ConfigEntry<float> PoptartForwardOffset;
-    internal static ConfigEntry<float> PoptartUpOffset;
-    internal static ConfigEntry<float> PoptartBrightness;
-    internal static ConfigEntry<bool> PoptartLit;
     internal static ConfigEntry<bool> BulletTrailEnabled;
     internal static ConfigEntry<float> BulletTrailLength;
     internal static ConfigEntry<float> BulletTrailThickness;
@@ -62,29 +55,16 @@ public class Plugin : BaseUnityPlugin
         MusicRange = Config.Bind("Music", "Range", 120f,
             new ConfigDescription("Distance in metres at which the music fades to silence. Applies immediately", new AcceptableValueRange<float>(20f, 500f)));
         MusicBypassMixer = Config.Bind("Music", "BypassGameMixer", false,
-            "Play straight to the speakers instead of through the game's sound mixer. It then ignores the in-game volume setting. Applies immediately");
+            new ConfigDescription("Play straight to the speakers instead of through the game's sound mixer. It then ignores the in-game volume setting. Applies immediately", null, Advanced()));
         // MusicLogging = Config.Bind("Debug", "MusicLogging", true,
         //     "Write the music's playback state to the BepInEx log every five seconds");
         TrailEnabled = Config.Bind("Trail", "Enabled", true, "Show the rainbow trail. Applies immediately");
         TrailLifetime = Config.Bind("Trail", "Lifetime", 5f,
             new ConfigDescription("Seconds each part of the trail lasts. Applies immediately", new AcceptableValueRange<float>(1f, 15f)));
-        PoptartEnabled = Config.Bind("Pop-tart", "Enabled", true, "Wrap his torso in a frosted pastry. Applies immediately");
+        PoptartEnabled = Config.Bind("Pop-tart", "Enabled", true,
+            new ConfigDescription("Wrap his torso in a frosted pastry. Applies immediately", null, Advanced()));
         PoptartScale = Config.Bind("Pop-tart", "Scale", 1f,
-            new ConfigDescription("Size of the pastry. Applies immediately", new AcceptableValueRange<float>(0.5f, 2f)));
-        PoptartDepth = Config.Bind("Pop-tart", "Depth", 0.3f,
-            new ConfigDescription("Front-to-back thickness of the crust in metres, before Scale. Frosting and sprinkles add about 6.4cm on top. Applies immediately", new AcceptableValueRange<float>(0.1f, 0.6f)));
-        PoptartHeight = Config.Bind("Pop-tart", "Height", 0.6f,
-            new ConfigDescription("Height up his spine in metres, before Scale. Applies immediately", new AcceptableValueRange<float>(0.3f, 0.9f)));
-        PoptartForwardOffset = Config.Bind("Pop-tart", "ForwardOffset", 0f,
-            new ConfigDescription("Moves the pastry out of his chest (positive) or towards his back (negative), in metres. Applies immediately", new AcceptableValueRange<float>(-0.2f, 0.2f)));
-        PoptartUpOffset = Config.Bind("Pop-tart", "UpOffset", 0f,
-            new ConfigDescription("Moves the pastry up (positive) or down (negative) his spine, in metres. Applies immediately", new AcceptableValueRange<float>(-0.2f, 0.2f)));
-        PoptartLit = Config.Bind("Pop-tart", "Lit", true,
-            "Light the pastry with the scene, like his clothes. Off gives flat, full-bright colours that show even in the dark. Applies immediately");
-        PoptartBrightness = Config.Bind("Pop-tart", "Brightness", 1f,
-            new ConfigDescription("Multiplies the pastry's colours. Mostly for the unlit look, which ignores the scene's lighting. Applies immediately", new AcceptableValueRange<float>(0.1f, 1f)));
-        PoptartHidesArmour = Config.Bind("Pop-tart", "HideArmour", true,
-            "Hide his body armour and rig, which would poke through the pastry. Purely visual: he still wears them. Applies immediately");
+            new ConfigDescription("Size of the pastry. Applies immediately", new AcceptableValueRange<float>(0.5f, 2f), Advanced()));
         BulletTrailEnabled = Config.Bind("Nyan rounds", "Enabled", true,
             "Draw a rainbow trail behind every 5.56x45mm Nyan round in flight, whoever fires it. Applies immediately");
         BulletTrailLength = Config.Bind("Nyan rounds", "Length", 50f,
@@ -126,6 +106,11 @@ public class Plugin : BaseUnityPlugin
         }
     }
 
+    private static ConfigurationManagerAttributes Advanced()
+    {
+        return new ConfigurationManagerAttributes { IsAdvanced = true };
+    }
+
     private void Update()
     {
         if (LogPositionKey == null || !LogPositionKey.Value.IsDown() || !Singleton<GameWorld>.Instantiated)
@@ -146,4 +131,13 @@ public class Plugin : BaseUnityPlugin
 internal readonly struct DebugOff
 {
     public bool Value => false;
+}
+
+/// <summary>
+/// Read by the F12 menu (BepInEx ConfigurationManager), which finds it by this exact class name and its field names.
+/// Advanced options only show while "Advanced settings" is ticked.
+/// </summary>
+internal sealed class ConfigurationManagerAttributes
+{
+    public bool? IsAdvanced;
 }
